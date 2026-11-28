@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -161,13 +162,19 @@ def run_home_downloads(
     *,
     seconds: int | None = None,
     free_bytes: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free,
+    commit: Callable[[], None] | None = None,
 ) -> LoadStats:
     stats = LoadStats()
     started = time.monotonic()
     workdir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(UTC)
     stats.summary["marked_from_reports"] = mark_from_recent_reports(conn)
-    for url, name, state, size in wanted(conn):
+    todo = wanted(conn)
+    if commit is not None:
+        # nothing is kept open on the live database during hours of downloads
+        commit()
+    print(f"links refused to GitHub: {len(todo)}", file=sys.stderr, flush=True)
+    for url, name, state, size in todo:
         stats.rows_in += 1
         if seconds is not None and time.monotonic() - started > seconds:
             stats.summary["stopped_early"] = "time limit reached; the next run continues"
@@ -186,6 +193,12 @@ def run_home_downloads(
                 f"computer (keeping {MIN_FREE_BYTES // 10**9} GB free)",
             )
             continue
+        # progress in the job's log (2026-11-26: nothing showed until the end)
+        print(
+            f"{stats.rows_in}: {state} {name} ({'?' if size is None else size // 10**6} MB) {url}",
+            file=sys.stderr,
+            flush=True,
+        )
         dest = workdir / f"home-{hashlib.sha256(url.encode()).hexdigest()[:16]}.bin"
         try:
             d = downloader(url, dest)

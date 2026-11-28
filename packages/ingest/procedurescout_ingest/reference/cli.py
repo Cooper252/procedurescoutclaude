@@ -889,9 +889,12 @@ def cmd_home_downloads(args: argparse.Namespace, engine: Engine) -> None:
         stats = _run(
             engine,
             "price_file_check",
-            lambda c: run_home_downloads(c, _store(), Path(work), downloader, seconds=minutes * 60),
+            lambda c: run_home_downloads(
+                c, _store(), Path(work), downloader, seconds=minutes * 60, commit=c.commit
+            ),
             source_file="price files downloaded on Cooper's computer",
             parameters={"kind": "home_downloads"},
+            commits_inside=True,
         )
     print(json.dumps({"dataset": "home_downloads", **stats.summary}))
 
