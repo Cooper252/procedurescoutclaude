@@ -162,17 +162,34 @@ def run_home_downloads(
     *,
     seconds: int | None = None,
     free_bytes: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free,
-    commit: Callable[[], None] | None = None,
 ) -> LoadStats:
+    """Mark and list the refused links, then download them (tests and one-off
+    use; the job on Cooper's computer uses the two steps with the database
+    connection closed in between, see cli.cmd_home_downloads)."""
+    marked = mark_from_recent_reports(conn)
+    stats = download_list(
+        wanted(conn), store, workdir, downloader, seconds=seconds, free_bytes=free_bytes
+    )
+    stats.summary["marked_from_reports"] = marked
+    return stats
+
+
+def download_list(
+    todo: list[tuple[str, str, str, int | None]],
+    store: ObjectStore,
+    workdir: Path,
+    downloader: Downloader,
+    *,
+    seconds: int | None = None,
+    free_bytes: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free,
+) -> LoadStats:
+    """Download each link at home into the bucket; no database connection is
+    used (2026-11-28: one held open for 12 hours of downloads was closed by
+    the server, and the run's report was lost)."""
     stats = LoadStats()
     started = time.monotonic()
     workdir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(UTC)
-    stats.summary["marked_from_reports"] = mark_from_recent_reports(conn)
-    todo = wanted(conn)
-    if commit is not None:
-        # nothing is kept open on the live database during hours of downloads
-        commit()
     print(f"links refused to GitHub: {len(todo)}", file=sys.stderr, flush=True)
     for url, name, state, size in todo:
         stats.rows_in += 1

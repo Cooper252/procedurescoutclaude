@@ -875,27 +875,32 @@ def cmd_home_downloads(args: argparse.Namespace, engine: Engine) -> None:
     from pathlib import Path
 
     from .. import price_files
-    from ..home_downloads import run_home_downloads
+    from ..home_downloads import download_list, mark_from_recent_reports, wanted
+    from .common import begin_load, finish_load
 
-    minutes = int(os.environ.get("HOME_DOWNLOAD_MINUTES", "300"))
+    minutes = int(os.environ.get("HOME_DOWNLOAD_MINUTES", "180"))
     client = httpx.Client(
         headers={"User-Agent": USER_AGENT},
         timeout=httpx.Timeout(60, read=300),
         follow_redirects=True,
     )
+    # the database is used only briefly, before and after the downloads
+    with engine.begin() as conn:
+        marked = mark_from_recent_reports(conn)
+        todo = wanted(conn)
     base = os.environ.get("HOME_WORK_DIR") or None
     with client, tempfile.TemporaryDirectory(prefix="home-downloads-", dir=base) as work:
-        downloader = price_files.http_downloader(client, max_seconds=4 * 60 * 60)
-        stats = _run(
-            engine,
+        downloader = price_files.http_downloader(client, max_seconds=2 * 60 * 60)
+        stats = download_list(todo, _store(), Path(work), downloader, seconds=minutes * 60)
+    stats.summary["marked_from_reports"] = marked
+    with engine.begin() as conn:
+        load_id = begin_load(
+            conn,
             "price_file_check",
-            lambda c: run_home_downloads(
-                c, _store(), Path(work), downloader, seconds=minutes * 60, commit=c.commit
-            ),
             source_file="price files downloaded on Cooper's computer",
             parameters={"kind": "home_downloads"},
-            commits_inside=True,
         )
+        finish_load(conn, load_id, stats)
     print(json.dumps({"dataset": "home_downloads", **stats.summary}))
 
 
