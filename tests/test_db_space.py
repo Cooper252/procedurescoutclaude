@@ -68,8 +68,9 @@ def test_room_left_reads_every_file(conn: Connection, tmp_path: Path) -> None:
         today=date(2026, 12, 7),
         space_check=lambda: db_space.too_full(conn),
     )
-    assert len(calls) == 2
-    assert "stopped_early" not in stats.summary
+    # other tests' hospitals may also be in the shared test database (CI)
+    assert set(files) <= set(calls)
+    assert "stopped_database_full" not in stats.summary
 
 
 def test_vacuum_frees_old_rows_without_full_locks(engine: Engine) -> None:

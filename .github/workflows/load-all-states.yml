@@ -82,6 +82,7 @@ jobs:
       PRICE_STORE_KEY_ID: ${{ secrets.PRICE_STORE_KEY_ID }}
       PRICE_STORE_SECRET: ${{ secrets.PRICE_STORE_SECRET }}
       PYTHONPATH: packages/core:packages/ingest
+      DB_DISK_LIMIT_GB: "30"  # the live database's disk on Render (raised from 20, 2026-12-07)
       WORK_DATABASE_URL: postgresql+psycopg://ps_owner:ps_owner_dev@localhost:5432/procedurescout
       STATES_IN: ${{ inputs.states || 'all' }}
       PASS_IN: ${{ inputs.pass || '1' }}
@@ -142,7 +143,7 @@ jobs:
       - name: Install
         timeout-minutes: 15
         run: pip install -r requirements.txt || (sleep 60 && pip install -r requirements.txt)
-      - name: Stop if the live database is not on the newest version
+      - name: Stop if the live database is not on the newest version or nearly full
         id: version
         run: |
           python - <<'PY'
@@ -170,6 +171,9 @@ jobs:
           print(f"live database at {now}, code expects {head}")
           sys.exit(0 if int(now) >= int(head) else "deploy the API first (it upgrades the database), then run this again")
           PY
+          # 2026-12-07: the monthly refresh filled the live database's disk and the
+          # site went down. Stop the chain here (no next run) when it is nearly full.
+          python -m procedurescout_ingest.reference.cli space-check
       - name: Set up the work database on this computer
         timeout-minutes: 10
         env:

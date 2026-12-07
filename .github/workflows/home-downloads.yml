@@ -32,7 +32,7 @@ jobs:
       PRICE_STORE_KEY_ID: ${{ secrets.PRICE_STORE_KEY_ID }}
       PRICE_STORE_SECRET: ${{ secrets.PRICE_STORE_SECRET }}
       PYTHONPATH: packages/core;packages/ingest
-      HOME_DOWNLOAD_MINUTES: "300"
+      HOME_DOWNLOAD_MINUTES: "180"  # plus at most 2 hours for the last file: inside the 330-minute limit
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,11 +44,11 @@ jobs:
         shell: powershell
         timeout-minutes: 15
         run: |
-          $dir = Join-Path $env:RUNNER_TOOL_CACHE "python-nuget-3.12.8"
+          $dir = Join-Path $env:RUNNER_TOOL_CACHE "python-nuget-3.12.10"
           $py = Join-Path $dir "tools\python.exe"
           if (-not (Test-Path $py)) {
-            $zip = Join-Path $env:RUNNER_TEMP "python-3.12.8.zip"
-            Invoke-WebRequest -UseBasicParsing "https://www.nuget.org/api/v2/package/python/3.12.8" -OutFile $zip
+            $zip = Join-Path $env:RUNNER_TEMP "python-3.12.10.zip"
+            Invoke-WebRequest -UseBasicParsing "https://www.nuget.org/api/v2/package/python/3.12.10" -OutFile $zip
             Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
             & $py -m ensurepip --upgrade
           }

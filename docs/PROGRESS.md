@@ -21,6 +21,8 @@ Tests: `test_space_report_shows_where_the_disk_goes`, `test_limits_come_from_set
 
 `pytest tests/test_db_space.py`: `6 passed in 0.93s`. With the price-file, code-index, home-download, publish, discovery, migration and no-float suites: `93 passed in 3.61s`. ruff and mypy (strict, `packages`): `All checks passed!`, `Success: no issues found in 64 source files`. The full `make check` was not run this time (this session's copy of the website's API code is older than the repository's).
 
+GitHub's CI on the push: `1 failed, 467 passed` — `test_room_left_reads_every_file` assumed only its own two hospitals were in the test database; CI's has another test's hospital too (3 downloads). The test now checks that both of its files were read and that nothing stopped for a full database. `pytest tests/test_db_space.py tests/test_price_files.py`: `41 passed in 2.28s`.
+
 ## 2026-11-23 — Search engines were using every database connection
 
 Cooper: no suggestions when typing "MRI", and the free-care check said "Something went wrong". Render's API log: `QueuePool limit of size 10 overflow 15 reached`, with almost every request a city page (`/v1/places/city/wi/kohler`, `/pa/great-bend`, ...) rendered for search-engine crawlers; each one grouped every facility in its state (offices included). From the browser, `/v1/places/zip/89123` and `/v1/services/suggest?q=mri` did not answer within 20 seconds.
