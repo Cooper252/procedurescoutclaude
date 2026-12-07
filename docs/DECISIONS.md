@@ -2,6 +2,9 @@
 
 Newest first. Each entry: decision, reason, consequences.
 
+## 2026-12-07 — D-074: Loads stop before the live database fills (database disk 30 GB, Cooper approved)
+On 2026-12-01 the monthly refresh (Alabama) filled the live database's 20 GB disk; Render suspended it and the site was down until 2026-12-07. The loads printed the database's size but nothing acted on it. Cooper approved raising the disk to 30 GB ($28/month with the 0.5 CPU plan). Now: no new price file starts and the code index counts no files once the database passes 85% of its disk (`DB_DISK_LIMIT_GB`, default 30; `DB_STOP_AT_PERCENT`, default 85), and the all-states chain stops at its first step when it is that full (`space-check`). After counting codes, a plain VACUUM (never VACUUM FULL, which locks the site out and needs Cooper's OK) frees the code index's old row copies for reuse. Every run prints where the disk goes, including space no table owns (files left behind by crashes on a full disk). `packages/ingest/procedurescout_ingest/db_space.py`.
+
 ## 2026-11-26 — D-073: Database housekeeping (Cooper approved)
 The live database reached 16.4 of 20 GB, growing about 0.1 GB per state run, mostly bookkeeping. At the end of every load run (3 minutes at most, small batches): the per-file summaries of price files that were replaced by newer files are deleted once the code index has taken them out of its totals, and refused-row notes from runs over 14 days old are deleted. Published prices, current summaries and every file's record are never touched. The run prints the largest tables' sizes. `packages/ingest/procedurescout_ingest/cleanup.py`.
 

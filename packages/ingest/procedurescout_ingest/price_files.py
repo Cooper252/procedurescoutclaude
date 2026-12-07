@@ -794,6 +794,7 @@ def check_price_files(
     sleep: Callable[[int], None] = time.sleep,
     commit: Callable[[], None] | None = None,
     must_end_by_ns: int | None = None,
+    space_check: Callable[[], str | None] | None = None,
 ) -> LoadStats:
     """Download, check and delete each file; with `load`, also read its prices
     into a staged dataset (price_load) before deleting it.
@@ -971,6 +972,14 @@ def check_price_files(
             break
         if max_files is not None and totals["downloads"] >= max_files:
             stats.summary["stopped_early"] = f"file limit {max_files} reached"
+            break
+        # the live database's disk (2026-12-01: it filled during Alabama and the
+        # site went down): no new file once it is nearly full (db_space)
+        full = space_check() if space_check is not None else None
+        if full is not None:
+            stats.count("stopped_database_full")
+            stats.summary["stopped_early"] = full
+            print(full, file=sys.stderr, flush=True)
             break
         stats.rows_in += 1
         # progress in the run's log, so a long file can be seen (2026-11-23:

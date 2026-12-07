@@ -24,7 +24,7 @@ from typing import Any
 import httpx
 from sqlalchemy import Connection, Engine, create_engine, text
 
-from .. import discovery
+from .. import db_space, discovery
 from . import ahrq, census, cms_pdc, codes, facilities, geocode, nppes, relationships, websites
 from .common import (
     USER_AGENT,
@@ -449,6 +449,7 @@ PROCESS_START_NS = time.monotonic_ns()
 PRICE_STEP_RESERVE_MINUTES = 45  # left for reading the last file and the report
 CODE_INDEX_SECONDS = 9 * 60  # files counted into the code index per run (2026-11-23)
 CLEANUP_SECONDS = 3 * 60  # deleting replaced files' bookkeeping per run (2026-11-26)
+CODE_INDEX_TABLES = ("ref.code_index_next", "ref.code_index", "ref.code_index_counted")
 PRICE_WATCHDOG_MINUTES = 12  # before the step's limit: stop the file being read, write the report
 
 
@@ -550,6 +551,8 @@ def cmd_price_files(args: argparse.Namespace, engine: Engine) -> None:
                     must_end_by_ns=must_end_by_ns,
                     rows_conn=rows_conn,
                     commit=c.commit if publish_now else None,
+                    # live loads stop starting files when the disk is nearly full
+                    space_check=(lambda: db_space.too_full(c)) if publish_now else None,
                 )
             finally:
                 if watchdog is not None:
@@ -926,6 +929,20 @@ def cmd_prune_published(args: argparse.Namespace, engine: Engine) -> None:
         result = clean_up(conn, seconds=CLEANUP_SECONDS, commit=conn.commit)
         conn.commit()
     print(json.dumps({"dataset": "cleanup", **result}))
+    cmd_space_check(args, engine, fail_when_full=False)
+
+
+def cmd_space_check(
+    args: argparse.Namespace, engine: Engine, *, fail_when_full: bool = True
+) -> None:
+    """Where the live database's disk goes; exits non-zero when it is nearly
+    full, so the all-states chain stops instead of filling it (2026-12-07)."""
+    with engine.connect() as conn:
+        report = db_space.space_report(conn)
+        full = db_space.too_full(conn)
+    print(json.dumps(report))
+    if full is not None and fail_when_full:
+        sys.exit(full)
 
 
 def cmd_set_plan(args: argparse.Namespace, engine: Engine) -> None:
@@ -1103,9 +1120,20 @@ def cmd_code_index(args: argparse.Namespace, engine: Engine) -> None:
     # the step has 20 minutes, insurance names take about 3: count files for 11,
     # saving as it goes; files not reached are counted by the next run
     with engine.connect() as conn:
+        full = db_space.too_full(conn)
+        if full is not None:
+            # counting files grows the code index's working copy: wait for room
+            conn.rollback()
+            print(json.dumps({"dataset": "code_index", "skipped": full}))
+            return
         stats = rebuild_code_index(conn, seconds=CODE_INDEX_SECONDS, commit=conn.commit)
         conn.commit()
     print(json.dumps({"dataset": "code_index", "codes": stats.rows_loaded, **stats.summary}))
+    # Every file counted rewrites rows of the working copy and every swap
+    # rewrites the whole index, leaving old row copies behind (2026-12-07).
+    # A plain VACUUM marks that space free for the next run right away; it
+    # never locks out the site's searches.
+    print(json.dumps({"dataset": "vacuum", **db_space.vacuum(engine, CODE_INDEX_TABLES)}))
 
 
 def cmd_hcpcs(args: argparse.Namespace, engine: Engine) -> None:
@@ -1534,6 +1562,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sp.add_argument("--state", required=True, type=str.upper)
     sub.add_parser("prune-published", help="remove staged rows of published files (D-054)")
+    sub.add_parser("space-check", help="where the live database's disk goes; fails if nearly full")
     sub.add_parser(
         "home-downloads", help="on Cooper's computer: download files hospitals refuse to GitHub"
     )
@@ -1625,6 +1654,7 @@ def main(argv: list[str] | None = None) -> None:
             "add-staff": lambda: cmd_add_staff(args, engine),
             "set-plan": lambda: cmd_set_plan(args, engine),
             "prune-published": lambda: cmd_prune_published(args, engine),
+            "space-check": lambda: cmd_space_check(args, engine),
             "home-downloads": lambda: cmd_home_downloads(args, engine),
             "nppes-offices": lambda: cmd_nppes_offices(args, engine),
             "verify-websites": lambda: cmd_verify_websites(args, engine),

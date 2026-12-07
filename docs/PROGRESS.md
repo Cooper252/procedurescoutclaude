@@ -2,6 +2,25 @@
 
 Status levels: Implemented → Tested → Deployed → Verified in production. Only evidence counts.
 
+## 2026-12-07 — The live database filled up and the site went down; loads now stop before that
+
+Render emailed Cooper that the database was out of space and the site was down. What happened (from GitHub's run logs): "Load every state" #139 (Indiana, last pass, 2026-11-26) ended with the database at 17.1 GB of 20 (`"database_bytes": 17136237591`). The monthly refresh started on 2026-12-01 (#140, Alabama) and its price step ended at 19.9 GB (`"database_bytes": 19911506967`); the code index step then lost the database (`SSL connection has been closed unexpectedly`) and Render suspended it. #141 and #142 failed the same way.
+
+Where the space went, as far as the logs show: #139's cleanup listed the largest tables as `price.file_code_summary` 6,322 MB, `ref.code_index` 1,008, `ref.facility` 908, `ref.code` 691, `ref.code_index_next` 667, `ref.facility_npi` 253, `ref.facility_provider_type` 250, `price.file_payer_summary` 45: about 10.1 GB of the 17.1. That list only looked at four schemas, so about 7 GB was not explained; the new report shows every schema, old row copies (dead rows) per table, and space no table owns (files a crash on a full disk can leave behind). Not yet measured: the database was suspended, and Render's own Table Sizes panel showed "No tables yet" after it was resumed.
+
+With Cooper's OK the database disk was raised from 20 to 30 GB on Render (12/7 1:33 PM PST; $19 compute + $9 storage) and the database resumed. Checked afterwards from the browser: `/api/v1/meta/version` answers, and a cash search for a brain MRI near 85004 returned 22 places (the first answer took 12.7 s while the database warmed up).
+
+Changes (D-074):
+- `db_space.py`: `space_report` (every schema, largest tables with index size and live/dead rows, space no table owns), `too_full` (85% of `DB_DISK_LIMIT_GB`, default 30), `vacuum` (plain VACUUM, 4 minutes per table at most).
+- Price files: no new file once the database is nearly full; the state is left unfinished (`check_price_files(space_check=...)`).
+- Code index: skipped when nearly full; afterwards a plain VACUUM of its three tables.
+- `prune-published` prints the space report; new `space-check` prints it and fails when nearly full.
+- `.github/workflows/load-all-states.yml` (protected: a copy for Cooper in `Claude outputs`): the first step also runs `space-check`, so the chain stops instead of filling the disk.
+
+Tests: `test_space_report_shows_where_the_disk_goes`, `test_limits_come_from_settings`, `test_too_full_only_past_the_line`, `test_a_full_database_stops_new_price_files`, `test_room_left_reads_every_file`, `test_vacuum_frees_old_rows_without_full_locks`.
+
+`pytest tests/test_db_space.py`: `6 passed in 0.93s`. With the price-file, code-index, home-download, publish, discovery, migration and no-float suites: `93 passed in 3.61s`. ruff and mypy (strict, `packages`): `All checks passed!`, `Success: no issues found in 64 source files`. The full `make check` was not run this time (this session's copy of the website's API code is older than the repository's).
+
 ## 2026-11-23 — Search engines were using every database connection
 
 Cooper: no suggestions when typing "MRI", and the free-care check said "Something went wrong". Render's API log: `QueuePool limit of size 10 overflow 15 reached`, with almost every request a city page (`/v1/places/city/wi/kohler`, `/pa/great-bend`, ...) rendered for search-engine crawlers; each one grouped every facility in its state (offices included). From the browser, `/v1/places/zip/89123` and `/v1/services/suggest?q=mri` did not answer within 20 seconds.
